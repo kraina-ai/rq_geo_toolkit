@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Retries with lower resources wait until the memory used by the previous attempt is released, instead of failing one after another right after the start
+
 ## [2026.11.3] - 2026-11-24
 
 ### Added

@@ -4,11 +4,13 @@ import multiprocessing
 import signal
 import sys
 import traceback
-from time import sleep
+from time import monotonic, sleep
 from typing import Any, Optional
 
 from rq_geo_toolkit._system_memory import get_memory_status
 from rq_geo_toolkit.constants import MEMORY_1GB
+
+FREE_MEMORY_TIMEOUT_SECONDS = 10
 
 
 class WorkerProcess(multiprocessing.Process):
@@ -46,6 +48,29 @@ def raise_for_exit_code(process: multiprocessing.Process) -> None:
         raise RuntimeError(f"Process failed with exit code {process.exitcode}.")
 
 
+def wait_for_free_memory(total_bytes_override: int | None = None) -> float:
+    """
+    Wait until the memory usage drops below the threshold and return the threshold in percent.
+
+    The system can still report memory of a just terminated process as used. Without waiting, each
+    retry would be stopped right after the start because of the memory used by the previous one.
+    Returns after a timeout even if the memory is still used, since other processes can occupy it.
+    """
+    actual_memory = get_memory_status(total_bytes_override=total_bytes_override)
+    percentage_threshold: float = 95
+    if (actual_memory.total_bytes * 0.05) > MEMORY_1GB:  # pragma: no cover
+        percentage_threshold = (
+            100 * (actual_memory.total_bytes - MEMORY_1GB) / actual_memory.total_bytes
+        )
+
+    deadline = monotonic() + FREE_MEMORY_TIMEOUT_SECONDS
+    while actual_memory.percent_used > percentage_threshold and monotonic() < deadline:
+        sleep(0.1)
+        actual_memory = get_memory_status(total_bytes_override=total_bytes_override)
+
+    return percentage_threshold
+
+
 def run_process_with_memory_monitoring(
     process: WorkerProcess,
     total_bytes_override: int | None = None,
@@ -55,15 +80,8 @@ def run_process_with_memory_monitoring(
 
     Raises exceptions reported within process.
     """
-    actual_memory = get_memory_status(total_bytes_override=total_bytes_override)
+    percentage_threshold = wait_for_free_memory(total_bytes_override=total_bytes_override)
     process.start()
-    percentage_threshold: float = 95
-    if (actual_memory.total_bytes * 0.05) > MEMORY_1GB:  # pragma: no cover
-        percentage_threshold = (
-            100
-            * (actual_memory.total_bytes - MEMORY_1GB)
-            / actual_memory.total_bytes
-        )
 
     sleep_time = 0.1
     while process.is_alive():
