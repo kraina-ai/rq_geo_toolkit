@@ -23,7 +23,11 @@ from rich import print as rprint
 
 from rq_geo_toolkit._system_memory import get_memory_status
 from rq_geo_toolkit.constants import MEMORY_1GB
-from rq_geo_toolkit.multiprocessing_utils import WorkerProcess, run_process_with_memory_monitoring
+from rq_geo_toolkit.multiprocessing_utils import (
+    WorkerProcess,
+    run_process_with_memory_monitoring,
+    wait_for_free_memory,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from rq_geo_toolkit.rich_utils import VERBOSITY_MODE
@@ -271,14 +275,7 @@ def run_query_with_memory_monitoring(
                     connection.execute(f"SET memory_limit = '{current_memory_gb_limit}GB';")
                     connection.execute(f"SET threads = {current_threads_limit};")
 
-                    actual_memory = get_memory_status()
-                    percentage_threshold: float = 95
-                    if (actual_memory.total_bytes * 0.05) > MEMORY_1GB:  # pragma: no cover
-                        percentage_threshold = (
-                            100
-                            * (actual_memory.total_bytes - MEMORY_1GB)
-                            / actual_memory.total_bytes
-                        )
+                    percentage_threshold = wait_for_free_memory()
 
                     query_execution_future = executor.submit(
                         _run_query_with_existing_connection, sql_query, connection
